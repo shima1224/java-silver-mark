@@ -32,12 +32,15 @@
     .tile.deferred { background:#fef3c7; border-color:#fcd34d; }
     .tile.hot { border-color:#f87171; box-shadow:inset 0 0 0 1px #f87171; }
     .qno { font-size:12px; font-weight:700; }
-    .mark { font-size:13px; line-height:1; }
+    .mark { font-size:13px; line-height:1.3; }
+    .ng { color:var(--bad); font-weight:700; }
+    .good { color:#15803d; font-weight:700; }
     dialog { border:0; border-radius:16px; padding:16px; width:min(420px, 92vw); box-shadow:0 20px 40px rgba(0,0,0,.25); }
     dialog::backdrop { background:rgba(0,0,0,.45); }
     .actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
     .actions button { padding:12px; border-radius:10px; border:1px solid #cbd5e1; background:#fff; font-size:14px; font-weight:600; cursor:pointer; }
-    .actions .primary { background:#111827; color:#fff; border-color:#111827; }
+    .actions .btn-ng { background:#fee2e2; border-color:#fca5a5; color:#991b1b; }
+    .actions .btn-ok { background:#dcfce7; border-color:#86efac; color:#166534; }
     textarea { width:100%; border:1px solid #cbd5e1; border-radius:10px; padding:8px; font-size:14px; }
     .footer-bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid #e2e8f0; padding:10px 16px; display:flex; gap:8px; justify-content:space-between; }
     .footer-bar button { padding:8px 12px; border-radius:8px; border:1px solid #cbd5e1; background:#f8fafc; font-size:13px; }
@@ -65,8 +68,10 @@
     </div>
     <div id="modalShoPreview" style="margin:8px 0;"></div>
     <div class="actions">
-      <button type="button" class="primary" id="btnShoPlus">正の字 +1（ミス）</button>
-      <button type="button" id="btnShoMinus">正の字 -1</button>
+      <button type="button" class="btn-ng" id="btnShoPlus">誤 +1（間違えた）</button>
+      <button type="button" class="btn-ok" id="btnOkPlus">正 +1（正解した）</button>
+      <button type="button" id="btnShoMinus">誤 -1（取り消し）</button>
+      <button type="button" id="btnOkMinus">正 -1（取り消し）</button>
       <button type="button" id="btnDone">× 完了 / 解除</button>
       <button type="button" id="btnDeferred">→ 後回し / 解除</button>
     </div>
@@ -91,13 +96,13 @@ const BOOKS = {
   shibahon: {
     name: "紫本",
     chapters: [
-      { ch: 1, title: "Javaの基本", count: 12 },
-      { ch: 2, title: "データ型の操作（プリミティブ型・文字列・配列など）", count: 18 },
-      { ch: 3, title: "演算子と条件分岐", count: 16 },
-      { ch: 4, title: "繰り返しと制御文の組み合わせ", count: 14 },
+      { ch: 1, title: "Javaの基本", count: 6 },
+      { ch: 2, title: "データ型の操作（プリミティブ型・文字列・配列など）", count: 15 },
+      { ch: 3, title: "演算子と条件分岐", count: 20 },
+      { ch: 4, title: "繰り返しと制御文の組み合わせ", count: 16 },
       { ch: 5, title: "クラスの宣言とインスタンス化", count: 18 },
-      { ch: 6, title: "継承とインタフェース", count: 18 },
-      { ch: 7, title: "例外処理", count: 14 }
+      { ch: 6, title: "継承とインタフェース", count: 24 },
+      { ch: 7, title: "例外処理", count: 16 }
     ]
   },
   kurohon: {
@@ -114,7 +119,7 @@ const BOOKS = {
 };
 const FILTERS = [
   { id: "all", label: "すべて" },
-  { id: "hot", label: "直前：惜しい(正≧1 & 未×)" },
+  { id: "hot", label: "直前：惜しい(誤≧1 & 未×)" },
   { id: "deferred", label: "→ 後回し" },
   { id: "todo", label: "未完了(×なし)" }
 ];
@@ -132,28 +137,8 @@ function saveState() {
 }
 function keyOf(book, ch, q) { return `${book}:${ch}:${q}`; }
 function getItem(book, ch, q) {
-  return state[keyOf(book, ch, q)] || { sho: 0, done: false, deferred: false, note: "" };
-}
-
-function shoSvg(n) {
-  if (!n) return "";
-  const full = Math.floor(n / 5);
-  const rem = n % 5;
-  const strokes = [
-    "M4,4 L4,20",
-    "M4,4 L18,4",
-    "M11,4 L11,20",
-    "M4,12 L18,12",
-    "M3,19 L19,5"
-  ];
-  let html = "";
-  for (let i = 0; i < full; i++) {
-    html += `<svg width="24" height="24" viewBox="0 0 24 24" stroke="#dc2626" stroke-width="2.2" fill="none">${strokes.map(d=>`<path d="${d}"/>`).join("")}</svg>`;
-  }
-  if (rem > 0) {
-    html += `<svg width="24" height="24" viewBox="0 0 24 24" stroke="#111827" stroke-width="2.2" fill="none">${strokes.slice(0, rem).map(d=>`<path d="${d}"/>`).join("")}</svg>`;
-  }
-  return `<span style="display:inline-flex;align-items:center;gap:2px;">${html}</span>`;
+  // sho = 間違えた回数（以前の記録を引き継ぐ）、ok = 正解した回数
+  return { sho: 0, ok: 0, done: false, deferred: false, note: "", ...state[keyOf(book, ch, q)] };
 }
 
 function renderTabs() {
@@ -212,8 +197,12 @@ function render() {
 
       const tile = document.createElement("button");
       tile.className = "tile" + (item.done ? " done" : "") + (item.deferred ? " deferred" : "") + (!item.done && item.sho >= 1 ? " hot" : "");
-      const markText = item.done ? "×" : item.deferred ? "→" : (item.sho ? `正${item.sho}` : "·");
-      tile.innerHTML = `<span class="qno">${q}</span><span class="mark">${markText}</span>`;
+      const marks = [];
+      if (item.done) marks.push("×");
+      else if (item.deferred) marks.push("→");
+      if (item.sho) marks.push(`<span class="ng">誤${item.sho}</span>`);
+      if (item.ok) marks.push(`<span class="good">正${item.ok}</span>`);
+      tile.innerHTML = `<span class="qno">${q}</span><span class="mark">${marks.join("<br>") || "·"}</span>`;
       tile.onclick = () => openModal(ch, title, q);
       grid.appendChild(tile);
     }
@@ -245,7 +234,7 @@ function openModal(ch, title, q) {
 
   const syncPreview = () => {
     document.getElementById("modalShoPreview").innerHTML =
-      `状態: ${item.done ? "【× 完了】" : item.deferred ? "【→ 後回し】" : "【未完了】"} / 正の字: ${item.sho}画 ` + shoSvg(item.sho);
+      `状態: ${item.done ? "【× 完了】" : item.deferred ? "【→ 後回し】" : "【未完了】"} <br><span class="ng">誤 ${item.sho}回</span>　<span class="good">正 ${item.ok}回</span>`;
   };
   syncPreview();
 
@@ -259,11 +248,14 @@ function openModal(ch, title, q) {
 
   document.getElementById("btnShoPlus").onclick = () => { item.sho++; item.done = false; commit(); };
   document.getElementById("btnShoMinus").onclick = () => { item.sho = Math.max(0, item.sho - 1); commit(); };
+  document.getElementById("btnOkPlus").onclick = () => { item.ok++; commit(); };
+  document.getElementById("btnOkMinus").onclick = () => { item.ok = Math.max(0, item.ok - 1); commit(); };
   document.getElementById("btnDone").onclick = () => { item.done = !item.done; if (item.done) item.deferred = false; commit(); };
   document.getElementById("btnDeferred").onclick = () => { item.deferred = !item.deferred; if (item.deferred) item.done = false; commit(); };
   document.getElementById("btnReset").onclick = () => {
     delete state[editingKey];
     saveState();
+    dialog.onclose = null;
     dialog.close();
     render();
   };
